@@ -15,7 +15,26 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 from nba_api.stats.endpoints import leaguegamefinder, playbyplayv3
+
+# Seconds to wait before each retry when NBA.com drops/throttles a request.
+RETRY_WAITS = (5, 30, 120)
+REQUEST_TIMEOUT = 30
+
+
+def _fetch_pbp(game_id: str) -> dict:
+    """One PlayByPlayV3 request, retried with growing waits on network errors.
+    Raises after the last retry so the run stops (rerun resumes from the cache)."""
+    for attempt, wait in enumerate((0, *RETRY_WAITS)):
+        if wait:
+            print(f"  retry {attempt}/{len(RETRY_WAITS)} for {game_id} in {wait}s", flush=True)
+            time.sleep(wait)
+        try:
+            return playbyplayv3.PlayByPlayV3(game_id=game_id, timeout=REQUEST_TIMEOUT).get_dict()
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            last_err = e
+    raise last_err
 
 
 def build_game_list(raw: pd.DataFrame) -> pd.DataFrame:
@@ -129,8 +148,7 @@ def download_pbp(game_ids, season: str, raw_dir: Path, sleep_sec: float) -> None
         if out_path.exists():
             continue
 
-        pbp = playbyplayv3.PlayByPlayV3(game_id=game_id)
-        payload = pbp.get_dict()
+        payload = _fetch_pbp(game_id)
         if sleep_sec > 0:
             time.sleep(sleep_sec)  # sleep right after every request, even ones we skip
 
@@ -161,8 +179,9 @@ def main(cfg, only_seasons: list[str] | None = None, max_games: int | None = Non
     freeze_date = cfg["splits"]["freeze_date"]  # KeyError if missing, on purpose
     season_types = cfg["data"]["season_types"]
 
-    target_seasons = [s for s in seasons if s not in file_source_seasons]
-    if test_season and test_season not in file_source_seasons and test_season not in target_seasons:
+    # Every season gets a game list (Elo needs all results); PBP only for API seasons.
+    target_seasons = list(seasons)
+    if test_season and test_season not in target_seasons:
         target_seasons.append(test_season)
     if only_seasons:
         target_seasons = list(only_seasons)
@@ -179,7 +198,10 @@ def main(cfg, only_seasons: list[str] | None = None, max_games: int | None = Non
 
         games_out = processed_dir / f"games_{season}.parquet"
         games.to_parquet(games_out, index=False)
+        print(f"{season}: {len(games)} games -> {games_out}", flush=True)
 
+        if season in file_source_seasons:
+            continue  # PBP for this season comes from shufinskiy files, not the API
         download_pbp(
             game_ids=games["game_id"].tolist()[:max_games],  # [:None] = all
             season=season,

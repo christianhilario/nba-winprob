@@ -54,6 +54,44 @@ def test_crash_mid_write_leaves_no_json(tmp_path, fake_api, monkeypatch):
     assert not (tmp_path / "2024-25" / "0022400003.json").exists()
 
 
+class FlakyPBP:
+    """Fails with a dropped connection `fails` times, then succeeds."""
+    fails = 0
+    calls = 0
+
+    def __init__(self, game_id, **kwargs):
+        FlakyPBP.calls += 1
+        if FlakyPBP.calls <= FlakyPBP.fails:
+            raise download.requests.exceptions.ConnectionError("Remote end closed connection")
+        self.game_id = game_id
+
+    def get_dict(self):
+        return _ok(self.game_id)
+
+
+@pytest.fixture
+def flaky_api(monkeypatch):
+    monkeypatch.setattr(download.playbyplayv3, "PlayByPlayV3", FlakyPBP)
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)  # don't actually wait
+    FlakyPBP.calls = 0
+    return FlakyPBP
+
+
+def test_retries_then_succeeds(tmp_path, flaky_api):
+    flaky_api.fails = 2
+    download.download_pbp(["0022400005"], "2024-25", tmp_path, sleep_sec=0)
+    assert (tmp_path / "2024-25" / "0022400005.json").exists()
+    assert flaky_api.calls == 3
+
+
+def test_gives_up_after_all_retries(tmp_path, flaky_api):
+    flaky_api.fails = 99
+    with pytest.raises(download.requests.exceptions.ConnectionError):
+        download.download_pbp(["0022400006"], "2024-25", tmp_path, sleep_sec=0)
+    assert flaky_api.calls == 1 + len(download.RETRY_WAITS)
+    assert not (tmp_path / "2024-25" / "0022400006.json").exists()
+
+
 def test_cached_game_is_not_refetched(tmp_path, fake_api):
     season_dir = tmp_path / "2024-25"
     season_dir.mkdir()
