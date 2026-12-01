@@ -8,7 +8,9 @@ data:
   test_season: "2026-27"
   # Seasons read from shufinskiy/nba_data (nbastatsv3 = saved PlayByPlayV3).
   # Every other season, and always test_season, comes from nba_api.
-  file_source_seasons: ["2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24"]
+  # Files in data/raw/shufinskiy/: nbastatsv3_<startyear>.tar.xz + nbastatsv3_po_<startyear>.tar.xz.
+  # These have NO play-in games (game_id type 5) — fetch those via the API or drop them.
+  file_source_seasons: ["2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25", "2025-26"]
   # nba_api season_type values to download (see nba_api.stats.library.parameters).
   # A season with no games of a type (e.g. PlayIn before 2020-21) just returns nothing.
   season_types: ["Regular Season", "PlayIn", "Playoffs"]

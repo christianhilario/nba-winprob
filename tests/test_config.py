@@ -20,8 +20,8 @@ def test_default_config_sources():
     d = cfg["data"]
     assert set(d["file_source_seasons"]) <= set(d["seasons"])
     assert season_source(cfg, "2018-19") == "file"
-    assert season_source(cfg, "2024-25") == "api"
-    assert season_source(cfg, d["test_season"]) == "api"
+    assert season_source(cfg, "2025-26") == "file"  # val/holdout from shufinskiy too (Dec 1 decision)
+    assert season_source(cfg, d["test_season"]) == "api"  # prospective test always live
 
 
 def test_test_season_cannot_be_file_sourced():
