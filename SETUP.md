@@ -41,15 +41,3 @@ git push -u origin chris/clean-pipeline
 Then open a PR on GitHub, the other person reviews + merges. Small PRs > giant ones.
 
 **Data is not in git.** Each of us runs the download script locally, or one person downloads and shares `data/processed/*.parquet` via Google Drive.
-
-## 5. Claude Code
-1. Install (needs Node 18+): `npm install -g @anthropic-ai/claude-code`
-2. From the repo root: `claude`
-3. It auto-reads `CLAUDE.md`, so it already knows the project, who owns what, and the tutor-not-ghostwriter rule. No need to run `/init`.
-4. Project slash commands (in `.claude/commands/`):
-   - `/explain-error` — paste a traceback, get a Socratic explanation
-   - `/review` — reviews your current diff for bugs + leakage
-   - `/leak-check` — audits a file for train/test leakage
-5. `.claude/settings.json` pre-approves safe commands (pytest, git status/diff) and blocks reading huge raw data files.
-
-Commit `.claude/` and `CLAUDE.md` so we share the same setup. Personal tweaks go in `.claude/settings.local.json` (gitignored).

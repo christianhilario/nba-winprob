@@ -8,8 +8,7 @@ We train and compare **logistic regression**, **gradient boosting**, and an **LS
 
 ```
 nba-winprob/
-├── CLAUDE.md              # context + rules for Claude Code (read this, Claude)
-├── SETUP.md               # git + Claude Code setup for both of us
+├── SETUP.md               # git + env setup for both of us
 ├── docs/
 │   ├── PLAN.md            # timeline, milestones, who owns what
 │   └── EVALUATION.md      # eval protocol incl. prof feedback (nontrivial preds, interpretability)
@@ -46,4 +45,4 @@ python -m nbawp.models.lstm      --config configs/default.yaml
 
 ## AI use
 
-Per our proposal, Claude/other AI is used as a **tutor and debugger**. Pipeline, features, models, and eval code are written by us. See `CLAUDE.md`.
+Per our proposal, Claude/other AI is used as a **tutor and debugger**. Pipeline, features, models, and eval code are written by us.

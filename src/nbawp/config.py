@@ -1,4 +1,4 @@
-"""Config + seeding plumbing (shared helper, OK for AI to write per CLAUDE.md)."""
+"""Config + seeding plumbing (shared helper)."""
 import argparse
 import os
 import random
