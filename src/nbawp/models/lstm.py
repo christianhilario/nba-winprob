@@ -201,6 +201,65 @@ def evaluate(model, loader, device) -> dict:
         "brier": brier(y, p, weights=w)
     }
 
+def save_predictions(p, y, gids, events: pd.DataFrame, out_path) -> pd.DataFrame:
+    """Save event-level predictions aligned by game_id and event_idx"""
+
+    # match ordering used by GameSequenceDataset
+    events = add_derived_columns(events)
+
+    p = np.asarray(p)
+    y = np.asarray(y)
+    gids = np.asarray(gids)
+
+    # verify lengths match
+    if not len(events) == len(p) == len(y) == len(gids):
+        raise ValueError(
+            "Prediction and event lengths do not match"
+        )
+    
+    # verify game ID alignment
+    if not np.array_equal(
+        gids,
+        events["game_id"].astype(str).to_numpy()
+    ):
+        raise ValueError(
+            "Prediction game IDs do not match event rows"
+        )
+    
+    # verify label alignment
+    if not np.array_equal(
+        y,
+        events["home_win"].to_numpy(dtype=float)
+    ):
+        raise ValueError(
+            "Prediction labels do not match event rows"
+        )
+    
+    # construct event-level prediction table
+    predictions = pd.DataFrame({
+        "game_id": gids.astype(str),
+        "event_idx": events["event_idx"].to_numpy(),
+        "y": y,
+        "p": p
+    })
+
+    # ensure every event has one prediction
+    if predictions.duplicated(
+        ["game_id", "event_idx"]
+    ).any():
+        raise ValueError("Duplicate prediction event keys")
+    
+    # create output directory
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # save predictions
+    predictions.to_parquet(out_path, index=False)
+
+    print(f"Saved {len(predictions)} predictions to {out_path}")
+
+    return predictions
+
 def fit(model, train_loader, val_loader, cfg: dict, device) -> tuple[nn.Module, list[dict]]:
     """Train with early stopping on val game-weighted log loss
     
@@ -425,6 +484,13 @@ def main() -> None:
         help="Path to clean event data"
     )
 
+    parser.add_argument(
+        "--tag",
+        type=str,
+        default=None,
+        help="Optional run identifier, e.g., seq20, seq35, seq50"
+    )
+
     args, remaining = parser.parse_known_args()
 
     # pass remaining arguments (e.g., --config) to cli_config
@@ -619,6 +685,9 @@ def main() -> None:
     # distinguish synthetic results from real results
     prefix = "lstm_fake" if args.fake else "lstm"
 
+    if args.tag:
+        prefix = f"{prefix}_{args.tag}"
+
     # save training history
     pd.DataFrame(history).to_csv(
         reports_dir / f"{prefix}_history.csv",
@@ -631,6 +700,35 @@ def main() -> None:
     metrics_table.to_csv(
         reports_dir / f"{prefix}_val_metrics.csv",
         index=False
+    )
+
+    # create predictions directory
+    predictions_dir = Path("reports/predictions")
+    predictions_dir.mkdir(parents=True, exist_ok=True)
+
+    # save validation predictions
+    save_predictions(
+        p,
+        y,
+        gids,
+        parts["val"],
+        predictions_dir / f"{prefix}_val.parquet"
+    )
+
+    # generate holdout predictions
+    p_holdout, y_holdout, gids_holdout = predict(
+        model,
+        holdout_loader,
+        device
+    )
+
+    # save holdout predictions
+    save_predictions(
+        p_holdout,
+        y_holdout,
+        gids_holdout,
+        parts["holdout"],
+        predictions_dir / f"{prefix}_holdout.parquet"
     )
 
     # freeze only when explicitly requested

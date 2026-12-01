@@ -32,3 +32,5 @@ venv/
 # result tables
 !reports/tables/*.csv
 reports/tables/*fake*
+!reports/predictions/*.parquet
+reports/predictions/*fake*
