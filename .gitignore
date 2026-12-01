@@ -26,5 +26,3 @@ venv/
 .vscode/
 .idea/
 
-# claude code personal settings
-.claude/settings.local.json
