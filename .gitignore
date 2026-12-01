@@ -28,3 +28,7 @@ venv/
 
 # claude code personal settings
 .claude/settings.local.json
+
+# result tables
+!reports/tables/*.csv
+reports/tables/*fake*

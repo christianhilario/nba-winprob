@@ -23,6 +23,10 @@ import subprocess
 import warnings
 import yaml
 
+import argparse
+import sys
+import pandas as pd
+
 from torch import nn
 from pathlib import Path
 from datetime import datetime, timezone
@@ -32,6 +36,18 @@ from nbawp.eval.metrics import (
     log_loss,
     brier,
     game_weights
+)
+
+from nbawp.features.sequences import (
+    make_loaders,
+    make_fake_events,
+    add_derived_columns
+)
+from nbawp.eval.splits import split_by_season
+from nbawp.eval.metrics import (
+    close_late_mask,
+    early_game_mask,
+    not_garbage_mask
 )
 
 # Model
@@ -386,15 +402,243 @@ def load_frozen(in_dir: str = "models/frozen/lstm"):
 # --> python -m nbawp.models.lstm to run it
 
 def main() -> None:
-    cfg = cli_config()
+    
+    # parse LSTM-specific command-line flags
+    parser = argparse.ArgumentParser(add_help=False)
+
+    parser.add_argument(
+        "--fake",
+        action="store_true",
+        help="Train using synthetic event data"
+    )
+
+    parser.add_argument(
+        "--freeze",
+        action="store_true",
+        help="Save the final trained model"
+    )
+
+    parser.add_argument(
+        "--events",
+        type=str,
+        default=None,
+        help="Path to clean event data"
+    )
+
+    args, remaining = parser.parse_known_args()
+
+    # pass remaining arguments (e.g., --config) to cli_config
+    original_argv = sys.argv.copy()
+
+    try:
+        sys.argv = [sys.argv[0]] + remaining
+        cfg = cli_config()
+    finally:
+        sys.argv = original_argv
+
     set_seed(cfg["seed"])
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    # TODO: build train/val loaders from features/sequences.py (scalers fit on TRAIN only)
-    # TODO: model = WinProbLSTM(...) using cfg["models"]["lstm"]
-    # TODO: model, history = fit(...)
-    # TODO: write val metrics + history to reports/tables/ (all events AND contested subsets)
-    # TODO: save_frozen(...) only for the final chosen config
-    raise NotImplementedError
+
+    # prevent accidentally freezing a synthetic model
+    if args.fake and args.freeze:
+        raise ValueError("Cannot freeze a model trained on synthetic data")
+    
+    # determine device
+    if torch.cuda.is_available():
+        device = "cuda"
+    elif torch.backends.mps.is_available():
+        device = "mps"
+    else:
+        device = "cpu"
+
+    print(f"Using device: {device}")
+
+    lstm_cfg = cfg["models"]["lstm"]
+
+    # load events
+    if args.fake:
+
+        seasons = tuple(
+            season
+            for name in ["train", "val", "holdout"]
+            for season in cfg["splits"][name] 
+        )
+
+        events = make_fake_events(
+            n_games_per_season=50,
+            seasons=seasons,
+            events_per_game=120,
+            seed=cfg["seed"]
+        )
+
+        print("Using synthetic event data")
+
+    else:
+
+        if args.events is None:
+            raise ValueError(
+                "Provide cleaned event data using --events"
+            )
+        
+        event_path = Path(args.events)
+
+        if event_path.suffix == ".parquet":
+            events = pd.read_parquet(event_path)
+
+        elif event_path.suffix == ".csv":
+            events = pd.read_csv(
+                event_path,
+                dtype={"game_id": str}
+            )
+
+        else:
+            raise ValueError(
+                f"Event data must be a CSV or Parquet file"
+            )
+        
+        print(f"Loaded events from {event_path}")
+
+    # exclude prospective test seasons from training pipeline
+    events = events.loc[
+        ~events["season"].isin(cfg["splits"]["test"])
+    ].copy()
+
+    # build data loaders and fit preprocessing on train only
+    train_loader, val_loader, holdout_loader, pre = (
+        make_loaders(events, cfg)
+    )
+
+    print(f"Training events: {len(train_loader.dataset)}")
+    print(f"Validation events: {len(val_loader.dataset)}")
+    print(f"Holdout events: {len(holdout_loader.dataset)}")
+
+    # initialize LSTM
+    model = WinProbLSTM(
+        n_num_features=len(pre.num_cols),
+        n_event_types=pre.n_event_types,
+        emb_dim=lstm_cfg.get("emb_dim", 8),
+        hidden_size=lstm_cfg.get("hidden_size", 64),
+        num_layers=lstm_cfg.get("num_layers", 1),
+        dropout=lstm_cfg.get("dropout", 0.2)
+    )
+
+    # train model with early stopping
+    model, history = fit(
+        model,
+        train_loader,
+        val_loader,
+        cfg,
+        device
+    )
+
+    # generate validation predictions
+    p, y, gids = predict(
+        model,
+        val_loader,
+        device
+    )
+
+    # obtain validation event rows in dataset order
+    parts = split_by_season(events, cfg)
+
+    val_events = add_derived_columns(parts["val"])
+
+    # verify that predictions and event rows are aligned
+    if len(val_events) != len(p):
+        raise ValueError(
+            "Validation predictions and events differ in length"
+        )
+    
+    if not np.array_equal(
+        gids,
+        val_events["game_id"].astype(str).to_numpy()
+    ):
+        raise ValueError(
+            "Validation predictions and game IDs are misaligned"
+        )
+    
+    if not np.array_equal(
+        y,
+        val_events["home_win"].to_numpy(dtype=float)
+    ):
+        raise ValueError(
+            "Validation predictions and labels are misaligned"
+        )
+    
+    # define validation subsets
+    subsets = {
+        "all": np.ones(len(val_events), dtype=bool),
+        "close_late": close_late_mask(val_events),
+        "early_game": early_game_mask(val_events),
+        "not_garbage": not_garbage_mask(val_events)
+    }
+
+    # evaluate each validation dataset
+    results = []
+
+    for name, mask in subsets.items():
+
+        n_events = int(mask.sum())
+        n_games = len(np.unique(gids[mask]))
+
+        # handle empty subsets
+        if n_events == 0:
+
+            results.append({
+                "subset": name,
+                "n_events": 0,
+                "n_games": 0,
+                "log_loss": np.nan,
+                "brier": np.nan
+            })
+
+            continue
+
+        # recalculate game weights within each subset
+        weights = game_weights(gids[mask])
+
+        results.append({
+            "subset": name,
+            "n_events": n_events,
+            "n_games": n_games,
+            "log_loss": log_loss(
+                y[mask],
+                p[mask],
+                weights=weights
+            ),
+            "brier": brier(
+                y[mask],
+                p[mask],
+                weights=weights
+            )
+        })
+
+    # create reports directory
+    reports_dir = Path("reports/tables")
+    reports_dir.mkdir(parents=True, exist_ok=True)
+
+    # distinguish synthetic results from real results
+    prefix = "lstm_fake" if args.fake else "lstm"
+
+    # save training history
+    pd.DataFrame(history).to_csv(
+        reports_dir / f"{prefix}_history.csv",
+        index=False
+    )
+
+    # save validation metrics
+    metrics_table = pd.DataFrame(results)
+
+    metrics_table.to_csv(
+        reports_dir / f"{prefix}_val_metrics.csv",
+        index=False
+    )
+
+    # freeze only when explicitly requested
+    if args.freeze:
+
+        save_frozen(model, pre, cfg)
+
+        print("\nFinal LSTM model frozen successfully")
 
 if __name__ == "__main__":
     main()
