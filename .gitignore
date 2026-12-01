@@ -7,7 +7,7 @@ data/processed/
 !tests/fixtures/*.csv
 
 # models
-models/
+/models/
 *.pt
 *.pkl
 *.joblib
