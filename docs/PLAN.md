@@ -4,7 +4,7 @@
 
 | Dates | Chris | David | Both |
 |---|---|---|---|
-| Nov 19–21 | `download.py` for 1 season, start `clean.py` | read PBP sample, sketch `sequences.py` on it | repo + Claude Code setup |
+| Nov 19–21 | `download.py` for 1 season, start `clean.py` | read PBP sample, sketch `sequences.py` on it | repo + env setup |
 | Nov 22–25 | finish `clean.py` all seasons, `elo.py` | `sequences.py` done, first LSTM training run | `eval/splits.py` + `metrics.py` |
 | **Nov 26 — TA milestone** | LR + GBM trained, val log loss/Brier | LSTM val log loss | **deliverable:** val table (3 models, all events + contested subset) + one calibration plot |
 | Nov 27–30 | interpretability for LR/GBM, no-score-diff ablation | LSTM tuning, feature-group permutation | **Nov 30: freeze models** (weights + config + git hash) |
