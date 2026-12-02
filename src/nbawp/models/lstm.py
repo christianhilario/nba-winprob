@@ -688,8 +688,16 @@ def main() -> None:
             )
         })
 
-    # create reports directory
-    reports_dir = Path("reports/tables")
+    # create reports directory: reports/tables/<kind>/ keeps experiments apart
+    #   fake  -> --fake runs, smoke -> tags containing "smoke", real -> everything else
+    if args.fake:
+        kind = "fake"
+    elif args.tag and "smoke" in args.tag:
+        kind = "smoke"
+    else:
+        kind = "real"
+
+    reports_dir = Path("reports/tables") / kind
     reports_dir.mkdir(parents=True, exist_ok=True)
 
     # distinguish synthetic results from real results

@@ -36,8 +36,7 @@ FEATURE_GROUPS = {
     "score": ["score_diff", "points"],
     "time": ["seconds_remaining", "period"],
     "possession": ["possession_home", "team_side_num"],
-    "fouls_timeouts": ["home_fouls", "away_fouls", "home_timeouts", "away_timeouts"],
-    "elo": ["elo_diff_pre"]    
+    "fouls_timeouts": ["home_fouls", "away_fouls", "home_timeouts", "away_timeouts"]   
 }
 
 # this is the minimum set of columns needed to run the LSTM pipeline, in any order
@@ -45,7 +44,7 @@ REQUIRED_COLUMNS = [
     "game_id", "season", "game_date", "event_idx", "period", "seconds_remaining",
     "home_score", "away_score", "score_diff", "event_type", "team_side", "points",
     "possession_home", "home_fouls", "away_fouls", "home_timeouts", "away_timeouts",
-    "home_win", "elo_diff_pre",
+    "home_win",
 ]
 
 def validate_events(events: pd.DataFrame, max_missing_frac: float = 0.0) -> None:
