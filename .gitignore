@@ -7,7 +7,7 @@ data/processed/
 !tests/fixtures/*.csv
 
 # models
-models/
+/models/
 *.pt
 *.pkl
 *.joblib
@@ -26,3 +26,11 @@ venv/
 .vscode/
 .idea/
 
+# claude code personal settings
+.claude/settings.local.json
+
+# result tables
+!reports/tables/*.csv
+reports/tables/*fake*
+!reports/predictions/*.parquet
+reports/predictions/*fake*

@@ -50,6 +50,7 @@ models:
     batch_size: 256
     max_epochs: 30
     patience: 4
+    interpret_max_games: 300    # val games used for feature-group permutation (--interpret)
 
 eval:
   checkpoints: ["end_q1", "end_q2", "end_q3", "q4_5min"]
