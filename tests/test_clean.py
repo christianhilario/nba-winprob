@@ -126,6 +126,57 @@ def test_running_foul_and_timeout_counts(toy_events):
 
 
 @needs_clean_game
+def test_possession_after_each_event(toy_events):
+    # +1 home / -1 away / 0 unknown, meaning who has the ball AFTER the event:
+    # period start -> 0; home make -> away ball; away miss -> unchanged; home rebound -> home;
+    # home personal foul (defensive) -> unchanged; away FT 1 of 2 -> unchanged; away make -> home.
+    assert toy_events["possession_home"].tolist() == [0, -1, -1, 1, 1, 1, 1, 1, 1, 1]
+    assert pd.api.types.is_integer_dtype(toy_events["possession_home"])
+
+
+@needs_clean_game
+def test_possession_free_throw_and_offensive_foul():
+    rows = [
+        ("22400002", "1", "PT10M00.00S", "1", "h", "", "", "Rebound", "Unknown", "Brown REBOUND"),
+        ("22400002", "2", "PT09M50.00S", "1", "v", "", "", "Foul", "Personal", "Young P.FOUL"),
+        ("22400002", "3", "PT09M50.00S", "1", "h", "1", "0", "Free Throw", "Free Throw 1 of 2", "Brown Free Throw 1 of 2 (1 PTS)"),
+        ("22400002", "4", "PT09M50.00S", "1", "h", "2", "0", "Free Throw", "Free Throw 2 of 2", "Brown Free Throw 2 of 2 (2 PTS)"),
+        ("22400002", "5", "PT09M40.00S", "1", "v", "", "", "Foul", "Offensive", "Young OFF.FOUL"),
+        ("22400002", "6", "PT09M30.00S", "1", "v", "", "", "Free Throw", "Free Throw 1 of 1", "MISS Young Free Throw 1 of 1"),
+    ]
+    ev = clean_game(pd.DataFrame(rows, columns=COLS))
+    # rebound -> home; away defensive foul -> unchanged; FT 1 of 2 -> unchanged;
+    # made FT 2 of 2 -> away; away offensive foul -> home; missed last FT -> unchanged
+    assert ev["possession_home"].tolist() == [1, 1, 1, -1, 1, 1]
+
+
+@needs_clean_game
+def test_out_of_order_stale_score_never_lowers_score():
+    # Real case 0022100298: end-of-period row placed after the last FTs, with an old score.
+    # Scores only go up, so the running max keeps 114-120.
+    rows = [
+        ("22100298", "629", "PT00M00.70S", "4", "v", "114", "119", "Free Throw", "Free Throw 1 of 2", "FT"),
+        ("22100298", "630", "PT00M00.70S", "4", "v", "114", "120", "Free Throw", "Free Throw 2 of 2", "FT"),
+        ("22100298", "626", "PT00M00.00S", "4", np.nan, "114", "118", "period", "end", "End of 4th Period"),
+    ]
+    ev = clean_game(pd.DataFrame(rows, columns=COLS))
+    assert (ev["home_score"].iloc[-1], ev["away_score"].iloc[-1]) == (114, 120)
+    assert ev["points"].iloc[-1] == 0
+
+
+@needs_clean_game
+def test_fouls_reset_each_period():
+    rows = [
+        ("22400003", "1", "PT01M00.00S", "1", "h", "", "", "Foul", "Personal", "foul"),
+        ("22400003", "2", "PT00M00.00S", "1", np.nan, "", "", "period", "end", "End of 1st"),
+        ("22400003", "3", "PT12M00.00S", "2", np.nan, "", "", "period", "start", "Start of 2nd"),
+        ("22400003", "4", "PT11M00.00S", "2", "h", "", "", "Foul", "Personal", "foul"),
+    ]
+    ev = clean_game(pd.DataFrame(rows, columns=COLS))
+    assert ev["home_fouls"].tolist() == [1, 1, 0, 1]
+
+
+@needs_clean_game
 def test_seconds_remaining_regulation(toy_events):
     assert toy_events["seconds_remaining"].iloc[0] == pytest.approx(2880.0)
     assert toy_events["seconds_remaining"].is_monotonic_decreasing
