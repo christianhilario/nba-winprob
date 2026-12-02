@@ -50,6 +50,10 @@ from nbawp.eval.metrics import (
     not_garbage_mask
 )
 
+from nbawp.eval.interpretability import (
+    lstm_group_importance
+)
+
 # Model
 # --> defines LSTM itself; reads 20-50 events of a game, as event types + numeric features
 # --> outputs one number that becomes the home team's win probability
@@ -491,6 +495,12 @@ def main() -> None:
         help="Optional run identifier, e.g., seq20, seq35, seq50"
     )
 
+    parser.add_argument(
+        "--interpret",
+        action="store_true",
+        help="Calculate feature-group permutation importance"
+    )
+
     args, remaining = parser.parse_known_args()
 
     # pass remaining arguments (e.g., --config) to cli_config
@@ -730,6 +740,30 @@ def main() -> None:
         parts["holdout"],
         predictions_dir / f"{prefix}_holdout.parquet"
     )
+
+    # calculate feature-group permutation importance
+    if args.interpret:
+
+        print("\nCalculating LSTM feature-group permutation importance...")
+
+        importance = lstm_group_importance(
+            model=model,
+            dataset=val_loader.dataset,
+            pre=pre,
+            device=device,
+            n_repeats=5,
+            seed=cfg["seed"],
+            max_games=lstm_cfg.get("interpret_max_games", 300)
+        )
+
+        # save feature-group importance table
+        importance.to_csv(
+            reports_dir / f"{prefix}_group_importance.csv",
+            index=False
+        )
+
+        print("\nLSTM feature-group importance:")
+        print(importance.to_string(index=False))
 
     # freeze only when explicitly requested
     if args.freeze:

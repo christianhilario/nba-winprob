@@ -13,9 +13,13 @@ Output tables go to reports/tables/; the combined figure is made in plots.py.
 
 from __future__ import annotations
 
+from sklearn.base import clone
+
 import numpy as np
 import pandas as pd
 import torch
+
+import warnings
 
 from nbawp.eval.metrics import game_weights, log_loss
 from nbawp.features.sequences import FEATURE_GROUPS
@@ -28,15 +32,35 @@ EVENT_GROUP = "event_type"  # LSTM-only group (x_event)
 
 def weighted_log_loss(y, p, game_ids) -> float:
     """Game-weighted log loss (same def. as everywhere else in the project)"""
-    # TODO: log_loss(y, p, weights=game_weights(game_ids))
-    raise NotImplementedError
+    
+    weights = game_weights(game_ids)
+
+    return log_loss(y, p, weights=weights)
 
 def summarize_deltas(base_ll: float, deltas: dict[str, list[float]], model_name: str) -> pd.DataFrame:
     """deltas: group -> list of (permuted_ll - base_ll), one per repeat
     Returns one row per group: model, group, base_log_loss, delta_mean, delta_std, n_repeats
     """
-    # TODO: build rows; sort by delta_mean descending
-    raise NotImplementedError
+
+    rows = []
+
+    for group, values in deltas.items():
+        
+        values = np.asarray(values, dtype=float)
+
+        rows.append({
+            "model": model_name,
+            "group": group,
+            "base_log_loss": base_ll,
+            "delta_mean": float(np.mean(values)),
+            "delta_std": float(np.std(values)),
+            "n_repeats": len(values)
+        })
+
+    return pd.DataFrame(rows).sort_values(
+        "delta_mean",
+        ascending=False,
+    ).reset_index(drop=True)
 
 # LSTM: feature-group permutation
 # --> stack validation windows
@@ -51,18 +75,96 @@ def collect_lstm_inputs(dataset, max_games: int | None = None, seed: int = 340) 
     y (N,)
     game_id (N,)
     """
-    # TODO: pick game indices (all, or rng.choice(len(dataset.games), max_games, replace=False))
-    # TODO: keep only dataset.index entries whose game_idx is selected
-    # TODO: call dataset[i] for each, stack with torch.stack; game_ids as np.array of str
-    raise NotImplementedError
+    
+    rng = np.random.default_rng(seed)
+
+    n_games = len(dataset.games)
+
+    if max_games is None or max_games >= n_games:
+        
+        selected_games = set(range(n_games))
+
+    else:
+        
+        selected_games = set(
+            rng.choice(
+                n_games,
+                size=max_games,
+                replace=False
+            )
+        )
+
+    # collect indices belonging to selected games
+    indices = [
+        i
+        for i, (game_idx, t) in enumerate(dataset.index)
+        if game_idx in selected_games
+    ]
+
+    if not indices:
+        raise ValueError("No LSTM examples selected")
+    
+    # collect sequence windows
+    samples = [dataset[i] for i in indices]
+
+    return {
+        "x_num": torch.stack([
+            s["x_num"] for s in samples
+        ]),
+        "x_event": torch.stack([
+            s["x_event"] for s in samples
+        ]),
+        "mask": torch.stack([
+            s["mask"] for s in samples
+        ]),
+        "y": torch.tensor([
+            s["y"] for s in samples
+        ]),
+        "game_id": np.asarray([
+            s["game_id"] for s in samples
+        ], dtype=str)
+    }
 
 @torch.no_grad()
 def predict_lstm_array(model, x_num, x_event, mask, device, batch_size: int = 1024) -> np.ndarray:
     """Predict P(home win) for already-stacked tensors, in batches
     Returns numpy (N,)
     """
-    # TODO: model.eval(); loop over slices of batch_size; sigmoid(model(...)); concatenate on CPU
-    raise NotImplementedError
+    
+    model.eval()
+
+    probabilities = []
+
+    n = len(x_num)
+
+    if n == 0:
+        raise ValueError("No LSTM inputs provided")
+    
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive")
+    
+    for start in range(0, n, batch_size):
+        
+        end = start + batch_size
+
+        # move current batch to device
+        batch_num = x_num[start:end].to(device)
+        batch_event = x_event[start:end].to(device)
+        batch_mask = mask[start:end].to(device)
+
+        # generate logits
+        logits = model(
+            batch_num,
+            batch_event,
+            batch_mask
+        )
+
+        # convert logits into probabilities
+        p = torch.sigmoid(logits)
+
+        probabilities.append(p.cpu().numpy())
+
+    return np.concatenate(probabilities)
 
 def lstm_group_importance(model, dataset, pre, device, n_repeats: int = 5,
                           seed: int = 340, max_games: int | None = None) -> pd.DataFrame:
@@ -71,19 +173,117 @@ def lstm_group_importance(model, dataset, pre, device, n_repeats: int = 5,
     
     Groups: every key of pre.group_slices (numeric columns of x_num) + EVENT_GROUP (x_event)
     """
-    # TODO: data = collect_lstm_inputs(dataset, max_games, seed)
-    # TODO: base_p = predict_lstm_array(...); base_ll = weighted_log_loss(y, base_p, gids)
-    # TODO: rng = np.random.default_rng(seed); deltas = {}
-    #       for each group in pre.group_slices:
-    #           for r in range(n_repeats):
-    #             perm = rng.permutation(N)
-    #             x_perm = x_num.clone(); x_perm[..., sl]  = x_num[perm][..., sl]
-    #             ll = weighted_log_loss(y, predict(x_perm, x_event, mask), gids)
-    #             deltas[group].append(ll - base_ll)
-    # TODO: same loop for EVENT_GROUP, permuting x_event instead (x_event[perm])
-    # TODO: keep mask unchanged; note in the paper that pads come along with permuted windows
-    # TODO: return summarize_deltas(base_ll, deltas, "LSTM")
-    raise NotImplementedError
+    
+    if n_repeats <= 0:
+        raise ValueError("n_repeats must be positive")
+    
+    model = model.to(device)
+
+    # collect validation inputs
+    data = collect_lstm_inputs(
+        dataset,
+        max_games=max_games,
+        seed=seed
+    )
+
+    x_num = data["x_num"]
+    x_event = data["x_event"]
+    mask = data["mask"]
+
+    y = data["y"].numpy()
+    gids = data["game_id"]
+
+    n = len(y)
+
+    # calculate original model performance
+    base_p = predict_lstm_array(
+        model,
+        x_num,
+        x_event,
+        mask,
+        device
+    )
+
+    base_ll = weighted_log_loss(y, base_p, gids)
+
+    rng = np.random.default_rng(seed)
+
+    deltas = {}
+
+    # permute each numeric feature group
+    for group, sl in pre.group_slices.items():
+        
+        deltas[group] = []
+
+        for r in range(n_repeats):
+            
+            # shuffle examples
+            perm = torch.from_numpy(
+                rng.permutation(n)
+            )
+
+            # preserve original numeric inputs
+            x_perm = x_num.clone()
+
+            # shuffle only the selected feature group
+            x_perm[..., sl] = x_num[..., sl][perm]
+
+            # predict with permuted inputs
+            p_perm = predict_lstm_array(
+                model,
+                x_perm,
+                x_event,
+                mask,
+                device
+            )
+
+            # calculate change in log loss
+            ll = weighted_log_loss(
+                y,
+                p_perm,
+                gids
+            )
+
+            deltas[group].append(ll - base_ll)
+
+            del x_perm
+
+    # permute event-type sequences separately
+    deltas[EVENT_GROUP] = []
+
+    for r in range(n_repeats):
+        
+        perm = torch.from_numpy(
+            rng.permutation(n)
+        )
+
+        x_event_perm = x_event[perm]
+
+        p_perm = predict_lstm_array(
+            model,
+            x_num,
+            x_event_perm,
+            mask,
+            device
+        )
+
+        ll = weighted_log_loss(
+            y,
+            p_perm,
+            gids
+        )
+
+        deltas[EVENT_GROUP].append(ll - base_ll)
+
+    return summarize_deltas(
+        base_ll,
+        deltas,
+        "LSTM"
+    )
+
+
+
+
 
 # LR / GBM: same group permutation on snapshot features (any sklearn model)
 # --> same shuffling on snapshot features (snapshot.py) for any sklearn model + the extras
@@ -98,12 +298,78 @@ def snapshot_group_importance(model, X: pd.DataFrame, y, game_ids,
     Permute all columns of one group together (same row permutation) so the group 
     stays internally consistent
     """
-    # TODO: base_p = model.predict_proba(X)[:, 1]; base_ll = weighted_log_loss(...)
-    # TODO: for each group, repeat: perm = rng.permutation(len(X));
-    #           X_perm = X.copy(); X_perm[cols] = X[cols].to_numpy()[perm]
-    #           delta = weighted_log_loss(y, model.predict_proba(X_perm)[:, 1], game_ids) - base_ll
-    # TODO: return summarize_deltas(base_ll, deltas, model_name)
-    raise NotImplementedError
+    
+    y = np.asarray(y)
+    game_ids = np.asarray(game_ids)
+
+    if not len(X) == len(y) == len(game_ids):
+        raise ValueError("Input lengths do not match")
+    
+    if len(X) == 0:
+        raise ValueError("No snapshot examples provided")
+    
+    if n_repeats <= 0:
+        raise ValueError("n_repeats must be positive")
+    
+    # calculate original prediction
+    base_p = model.predict_proba(X)[:, 1]
+
+    base_ll = weighted_log_loss(
+        y,
+        base_p,
+        game_ids
+    )
+
+    rng = np.random.default_rng(seed)
+
+    deltas = {}
+
+    for group, cols in groups.items():
+        
+        if not cols:
+            continue
+        
+        # verify feature columns exist
+        missing = [
+            col for col in cols
+            if col not in X.columns
+        ]
+
+        if missing:
+            raise ValueError(
+                f"Missing columns in {group}: {missing}"
+            )
+        
+        deltas[group] = []
+
+        for r in range(n_repeats):
+            
+            # shuffle rows
+            perm = rng.permutation(len(X))
+
+            # preserve original features
+            X_perm = X.copy()
+
+            # shuffle all columns in the group together
+            X_perm[cols] = X[cols].to_numpy()[perm]
+
+            # generate prediction
+            p_perm = model.predict_proba(X_perm)[:, 1]
+
+            # calculate permuted log loss
+            ll = weighted_log_loss(
+                y,
+                p_perm,
+                game_ids
+            )
+
+            deltas[group].append(ll - base_ll)
+
+    return summarize_deltas(
+        base_ll,
+        deltas,
+        model_name
+    )
 
 def lr_standardized_coefficients(model, feature_names: list[str],
                                  X_train: pd.DataFrame | None = None,
@@ -124,37 +390,159 @@ def lr_standardized_coefficients(model, feature_names: list[str],
     Returns one row per feature, sorted by |coef| descending:
         feature, coef, odds_ratio, abs_coef, ci_lo, ci_hi (NaN if n_boot == 0)
     """
-    # 1. get the fitted logistic regression + check the scaler exists
-    # TODO: logreg = model.named_steps["logreg"]   (or model[-1] if names differ)
-    # TODO: if "scaler" not in model.named_steps: raise ValueError -- coefficients
-    #       would be on raw units and not comparable (or multiply coef by train std)
+    
+    # verify that the model uses standardization
+    if not hasattr(model, "named_steps"):
+        raise ValueError(
+            "Expected a fitted sklearn Pipeline"
+        )
+    
+    if "scaler" not in model.named_steps:
+        raise ValueError(
+            "Model must contain a scaler"
+        )
+    
+    # obtain fitted logistic regression
+    logreg = model.named_steps["logreg"]
 
-    # 2. point estimates
-    # TODO: coef = logreg.coef_.ravel()          # shape (n_features,)
-    # TODO: assert len(coef) == len(feature_names)
-    # TODO: odds_ratio = np.exp(coef)            # x1.5 = 50% higher odds per +1 SD
+    # extract coefficients
+    coef = logreg.coef_.ravel()
 
-    # 3. optional bootstrap by GAME
-    # TODO: if n_boot > 0:
-    #           require X_train, y_train, game_ids_train
-    #           rng = np.random.default_rng(seed)
-    #           games = np.unique(game_ids_train)
-    #           if max_games: subsample games once (refitting on millions of rows is slow)
-    #           for b in range(n_boot):
-    #               drawn = rng.choice(games, size=len(games), replace=True)
-    #               rows  = concatenate the row indices of each drawn game (duplicates allowed)
-    #               m = sklearn.base.clone(model).fit(X_train.iloc[rows], y_train[rows])
-    #               collect m.named_steps["logreg"].coef_.ravel()
-    #           ci_lo, ci_hi = 2.5th / 97.5th percentiles per feature
-    # TODO: else: ci_lo = ci_hi = NaN
+    if len(coef) != len(feature_names):
+        raise ValueError(
+            "Coefficient and feature counts do not match"
+        )
+    
+    # calculate odd ratios
+    odds_ratio = np.exp(coef)
 
-    # 4. table
-    # TODO: DataFrame(feature, coef, odds_ratio, abs_coef=|coef|, ci_lo, ci_hi)
-    #       sorted by abs_coef descending
-    raise NotImplementedError
+    # initialize confidence intervals
+    ci_lo = np.full(len(coef), np.nan)
+    ci_hi = np.full(len(coef), np.nan)
+
+    # bootstrap by game
+    if n_boot > 0:
+        
+        if (
+            X_train is None
+            or y_train is None
+            or game_ids_train is None
+        ):
+            raise ValueError(
+                "Bootstrap requires training features, "
+                "labels and game IDs"
+            )
+
+        y_train = np.asarray(y_train)
+        game_ids_train = np.asarray(game_ids_train)
+
+        if not (
+            len(X_train)
+            == len(y_train)
+            == len(game_ids_train)
+        ):
+            raise ValueError(
+                "Training input lengths do not match"
+            )
+        
+        rng = np.random.default_rng(seed)
+
+        games = np.unique(game_ids_train)
+
+        if len(games) == 0:
+            raise ValueError("No training games provided")
+        
+        if max_games is not None and max_games <= 0:
+            raise ValueError("max_games must be positive")
+        
+        # limit the number of games
+        if max_games is not None and len(games) > max_games:
+            
+            games = rng.choice(
+                games,
+                size=max_games,
+                replace=False
+            )
+
+        # store row indices for each selected game
+        game_rows = {
+            game: np.flatnonzero(
+                game_ids_train == game
+            )
+            for game in games
+        }
+
+        boot_coefs = []
+
+        # bootstrap repetitions
+        for b in range(n_boot):
+            
+            # sample whole games with replacement
+            drawn = rng.choice(
+                games,
+                size=len(games),
+                replace=True
+            )
+
+            rows = np.concatenate([
+                game_rows[game]
+                for game in drawn
+            ])
+
+            # logistic regression requires both classes
+            if np.unique(y_train[rows]).size < 2:
+                continue
+            
+            # refit independent pipeline
+            m = clone(model)
+
+            m.fit(
+                X_train.iloc[rows],
+                y_train[rows]
+            )
+
+            boot_coefs.append(
+                m.named_steps["logreg"].coef_.ravel()
+            )
+
+        if len(boot_coefs) < n_boot:
+            warnings.warn(
+                f"Only {len(boot_coefs)} of {n_boot} "
+                "bootstrap samples contained both classes"
+            )
+
+        if len(boot_coefs) < 2:
+            raise ValueError(
+                "Too few valid bootstrap samples"
+            )
+        
+        boot_coefs = np.asarray(boot_coefs)
+
+        # calculate percentile confidence intervals
+        ci_lo, ci_hi = np.percentile(
+            boot_coefs,
+            [2.5, 97.5],
+            axis=0
+        )
+
+    # construct coefficient table
+    table = pd.DataFrame({
+        "feature": feature_names,
+        "coef": coef,
+        "odds_ratio": odds_ratio,
+        "abs_coef": np.abs(coef),
+        "ci_lo": ci_lo,
+        "ci_hi": ci_hi
+    })
+
+    return table.sort_values(
+        "abs_coef",
+        ascending=False
+    ).reset_index(drop=True)
 
 def gbm_gain_importance(model, feature_names: list[str],
-                        groups: dict[str, list[str]] | None = None) -> pd.DataFrame:
+                        groups: dict[str, list[str]] | None = None
+                        ) -> pd.DataFrame | tuple[pd.DataFrame, pd.DataFrame]:
     """Gradient boosting's built-in (training-based) feature importance.
 
     Assumes baselines.py returns a fitted sklearn GradientBoostingClassifier,
@@ -177,35 +565,140 @@ def gbm_gain_importance(model, feature_names: list[str],
 
     Returns one row per feature, sorted by importance descending:
         feature, importance, importance_frac, rank
-    (+ a second table per group if groups is given -- return a tuple then, or
-     split into a separate helper; decide.)
+    If groups is given, returns (table, group_table) instead, where group_table
+    has one row per group: group, importance_frac.
     """
-    # 1. unwrap a Pipeline
-    # TODO: est = model[-1] if hasattr(model, "steps") else model
+    
+    # unwrap pipeline if necessary
+    est = model[-1] if hasattr(model, "steps") else model
 
-    # 2. pull raw importances by library
-    # TODO: if hasattr(est, "feature_importances_"):        # sklearn GBC (also LightGBM's sklearn API)
-    #           imp = np.asarray(est.feature_importances_, dtype=float)
-    #       elif hasattr(est, "booster_"):                   # LightGBM, gain explicitly
-    #           imp = est.booster_.feature_importance(importance_type="gain").astype(float)
-    #       elif hasattr(est, "get_booster"):                # XGBoost: dict keyed by feature name
-    #           scores = est.get_booster().get_score(importance_type="gain")
-    #           imp = np.array([scores.get(f, 0.0) for f in feature_names])
-    #       else:
-    #           raise TypeError("no built-in importance (e.g. HistGradientBoosting) -- use permutation")
+    # LightGBM: explicitly use gain
+    if hasattr(est, "booster_"):
+        
+        imp = est.booster_.feature_importance(
+            importance_type="gain"
+        ).astype(float)
 
-    # 3. sanity checks
-    # TODO: assert len(imp) == len(feature_names)
-    # TODO: features never used in a split get 0 -- keep them in the table (that's informative)
+    # XGBoost: explicitly use gain
+    elif hasattr(est, "get_booster"):
+        
+        booster = est.get_booster()
 
-    # 4. table
-    # TODO: importance_frac = imp / imp.sum()  (guard against sum == 0)
-    # TODO: DataFrame(feature, importance, importance_frac); sort descending; rank = 1..n
+        scores = booster.get_score(
+            importance_type="gain"
+        )
 
-    # 5. per-group totals
-    # TODO: if groups: map each feature to its group, sum importance_frac per group;
-    #       features not in any group -> "other" (and print a warning listing them)
-    raise NotImplementedError
+        keys = booster.feature_names
+
+        if keys is None:
+            keys = [
+                f"f{i}"
+                for i in range(len(feature_names))
+            ]
+
+        imp = np.asarray([
+            scores.get(k, 0.0)
+            for k in keys
+        ], dtype=float)
+
+    # sklearn GradientBoostingClassifier
+    elif hasattr(est, "feature_importances_"):
+        
+        imp = np.asarray(
+            est.feature_importances_,
+            dtype=float
+        )
+
+    else:
+        
+        raise ValueError(
+            "Model has no built-in feature importance. "
+            "Use snapshot_group_importance instead."
+        )
+    
+    # verify feature count
+    if len(imp) != len(feature_names):
+        raise ValueError(
+            "Importance and feature counts do not match"
+        )
+    
+    # normalize importance
+    total = imp.sum()
+
+    if total > 0:
+        importance_frac = imp / total
+    else:
+        importance_frac = np.zeros_like(imp)
+
+    # construct feature importance table
+    table = pd.DataFrame({
+        "feature": feature_names,
+        "importance": imp,
+        "importance_frac": importance_frac
+    })
+
+    table = table.sort_values(
+        "importance",
+        ascending=False
+    ).reset_index(drop=True)
+
+    table["rank"] = np.arange(
+        1,
+        len(table) + 1
+    )
+
+    # return feature-level importance if no groups given
+    if groups is None:
+        return table
+    
+    # map features to groups
+    feature_to_group = {}
+
+    for group, cols in groups.items():
+        
+        for col in cols:
+            
+            if col in feature_to_group:
+                raise ValueError(
+                    f"Feature {col} assigned to multiple groups"
+                )
+            
+            feature_to_group[col] = group
+
+    # identify ungrouped features
+    ungrouped = [
+        feature
+        for feature in feature_names
+        if feature not in feature_to_group
+    ]
+
+    if ungrouped:
+        warnings.warn(
+            f"Features assigned to 'other': {ungrouped}"
+        )
+
+    # assign group to each feature
+    group_table = table.copy()
+
+    group_table["group"] = (
+        group_table["feature"]
+        .map(feature_to_group)
+        .fillna("other")
+    )
+
+    # sum importance within each group
+    group_table = (
+        group_table.groupby("group", as_index=False)
+        ["importance_frac"]
+        .sum()
+        .sort_values(
+            "importance_frac",
+            ascending=False
+        )
+        .reset_index(drop=True)
+    )
+
+    return table, group_table
 
 
 # Combine for the cross-model figure
@@ -217,5 +710,9 @@ def combine_group_importance(tables: list[pd.DataFrame]) -> pd.DataFrame:
     model, group, base_log_loss, delta_mean, delta_std.
     Groups missing for a model (e.g., event_type for LR/GBM) are simply absent
     """
-    # TODO: pd.concat(tables, ignore_index=True)
-    raise NotImplementedError
+    
+    return pd.concat(
+        tables,
+        ignore_index=True
+    )
+
