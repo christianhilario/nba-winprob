@@ -31,7 +31,7 @@ elo:
 
 features:
   snapshot: [score_diff, seconds_remaining, period, possession_home, home_fouls, away_fouls,
-             home_timeouts, away_timeouts, elo_diff]
+             home_timeouts, away_timeouts, elo_diff_pre]
   trend_window_events: 10
 
 models:
