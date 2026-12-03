@@ -207,3 +207,15 @@ def test_real_games_final_score_matches_game_list():
         g = games.loc[str(gid).zfill(10)]
         assert (ev["home_score"].iloc[-1], ev["away_score"].iloc[-1]) == (g["home_pts"], g["away_pts"]), gid
         assert ev["home_score"].is_monotonic_increasing and ev["away_score"].is_monotonic_increasing, gid
+
+
+def test_find_corrupt_games_flags_big_score_drops_only():
+    raw = pd.DataFrame({
+        "gameId": ["1"] * 4 + ["2"] * 4,
+        "actionType": ["2pt", "2pt", "period", "2pt"] * 2,
+        # game 1: 2 -> 4 -> (stale period row 0) -> 3: drop of 1 is noise, period row ignored
+        # game 2: 2 -> 40 -> 4 -> 6: drop of 36 means a corrupted row
+        "scoreHome": ["2", "4", "0", "3", "2", "40", "", "4"],
+        "scoreAway": ["0"] * 8,
+    })
+    assert clean.find_corrupt_games(raw, max_drop=4) == {"0000000002"}
