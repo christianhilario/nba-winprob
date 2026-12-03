@@ -1,7 +1,8 @@
 """Logistic regression + gradient boosting baselines.  (Chris)
 
 Models to train (all on TRAIN seasons only, scored on VAL):
-1. score_time_lr  — LR on BASELINE_FEATURES [score_diff, seconds_remaining].
+1. score_time_lr  — LR on BASELINE_FEATURES [score_diff, seconds_remaining,
+   score_diff / sqrt(seconds_remaining + 1)] (Stern-style score+time model).
    The reference every other model is compared against (prof feedback: beat THIS, not chance).
    Its val predictions also define the "contested" subset (metrics.contested_mask).
 2. lr             — LR on the full snapshot X (score, time, possession, fouls/timeouts, elo,
