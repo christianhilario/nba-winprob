@@ -44,3 +44,4 @@ reports/predictions/*smoke*
 configs/quick.yaml
 # run logs
 logs/
+nohup.out
