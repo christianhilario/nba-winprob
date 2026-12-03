@@ -30,7 +30,9 @@ Columns:
     home_win           int    LABEL: 1 if home won the game (same for every event in a game)
 
 Excluded: play-in games (no PBP in the shufinskiy files). 2019-20 bubble games are kept unless
-data.drop_bubble_games is true (no real home court; label is still valid).
+data.drop_bubble_games is true (no real home court; label is still valid). Games whose source
+score ever falls by more than data.max_score_drop points (corrupted rows; 20 games, ~0.2%, in
+2018-19..2025-26) are excluded by find_corrupt_games.
 
 Leakage notes: home_win and final scores must NEVER be used as features.
 
@@ -334,6 +336,32 @@ def check_season(events: pd.DataFrame, games: pd.DataFrame) -> None:
         raise AssertionError(f"Final score mismatch for games: {sample[:5]}")
 
 
+def find_corrupt_games(raw: pd.DataFrame, max_drop: int = 4) -> set[str]:
+    """Game ids (10-char) whose recorded score ever FALLS by more than `max_drop` points.
+    Real scores never fall. Drops of 1-4 come from rows listed slightly out of order (the
+    running max in clean_game fixes those); bigger drops mean a corrupted row (e.g.
+    0022200107 shows 105-100 at 9:38 of Q3) that the running max would carry forward,
+    so those games are excluded rather than guessed at. Period rows are ignored (their
+    scores are known to be stale). This is a data-quality filter on the score sequence
+    only; it never looks at who won."""
+    game_col = "gameId" if "gameId" in raw.columns else "GAME_ID"
+    score_cols = [c for c in ("scoreHome", "scoreAway", "homeScore", "awayScore") if c in raw.columns]
+    if raw.empty or not score_cols:
+        return set()
+    df = raw
+    if "actionType" in raw.columns:
+        df = raw[raw["actionType"].astype(str).str.strip() != "period"]
+    gid = df[game_col].astype(str).str.zfill(10)
+    worst = pd.Series(0.0, index=gid.unique())
+    for col in score_cols:
+        s = pd.to_numeric(df[col].replace({"": None, "None": None}), errors="coerce")
+        keep = s.notna()
+        s, g = s[keep], gid[keep]
+        drop = (s.groupby(g, sort=False).cummax() - s).groupby(g).max()
+        worst = worst.combine(drop.reindex(worst.index, fill_value=0), max)
+    return set(worst[worst > max_drop].index)
+
+
 def _season_to_start_year(season: str) -> int:
     # Handles formats like "2023-24" or "2023"
     return int(str(season).split("-")[0])
@@ -363,11 +391,16 @@ def main(cfg) -> None:
             raw = read_api_season(raw_dir, season)
 
         game_col = "gameId" if "gameId" in raw.columns else "GAME_ID"
+        bad_ids = find_corrupt_games(raw, int(data_cfg.get("max_score_drop", 4)))
+        if bad_ids:
+            print(f"  excluding {len(bad_ids)} games with corrupted score sequences: {sorted(bad_ids)}", flush=True)
+            raw = raw[~raw[game_col].astype(str).str.zfill(10).isin(bad_ids)]
         game_frames = [clean_game(g) for _, g in raw.groupby(game_col, sort=False)]
         events = pd.concat(game_frames, ignore_index=True) if game_frames else pd.DataFrame(columns=OUTPUT_COLUMNS)
 
         games_path = processed_dir / f"games_{season}.parquet"
         games = pd.read_parquet(games_path)
+        games = games[~games["game_id"].isin(bad_ids)]
 
         if season == "2019-20" and data_cfg.get("drop_bubble_games", False):
             # Orlando bubble: every game from the July 30, 2020 restart on (no home court).

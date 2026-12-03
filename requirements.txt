@@ -11,3 +11,4 @@ pytest>=8.0
 # optional
 shap>=0.44
 jupyter
+lightgbm>=4.0
