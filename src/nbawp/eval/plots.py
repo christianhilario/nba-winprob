@@ -513,6 +513,18 @@ def _fake_events(cfg: dict) -> pd.DataFrame:
     return make_fake_events(n_games_per_season=50, seasons=seasons, events_per_game=120,
                             seed=cfg["seed"])
 
+def load_snapshot_importance(table_dir: Path, models_present: set[str]) -> list[pd.DataFrame]:
+    """LR/GBM group importance written by baselines.py as ONE file
+    (snapshot_group_importance.csv, model column 'lr' / 'gbm'). Looked up in the run's
+    table folder first, then in reports/tables/. Only models that are being plotted are kept."""
+    for folder in [table_dir, Path("reports/tables")]:
+        path = folder / "snapshot_group_importance.csv"
+        if path.exists():
+            df = pd.read_csv(path)
+            df["model"] = df["model"].astype(str).str.upper()
+            print(f"  LR/GBM importance: {path}")
+            return [g for name, g in df.groupby("model") if name in models_present]
+    return []
 
 def run_kind(fake: bool, tags: list[str | None]) -> str:
     """Which subfolder a run's outputs belong in: fake / smoke / real (same rule as lstm.py)."""
@@ -577,7 +589,13 @@ def main() -> None:
             print(f"{name}: no {args.split} predictions found - skipped")
 
     frames = load_model_frames(paths, events)
-    p_base = attach_baseline(frames, Path(args.baseline) if args.baseline else None)
+    baseline_path = Path(args.baseline) if args.baseline else None
+    if baseline_path is None:
+        auto = pred_dir / f"score_time_lr{model_suffix}_{args.split}.parquet"
+        if auto.exists():
+            baseline_path = auto
+            print(f"Baseline (score+time LR): {auto}")
+    p_base = attach_baseline(frames, baseline_path)
     if p_base is None:
         print("No --baseline given: contested subset and skill-vs-baseline are skipped")
 
@@ -598,8 +616,10 @@ def main() -> None:
                            args.example_game, games_dir)
     print(f"  example game: {gid}")
 
-    imp_tables = []
+    imp_tables = load_snapshot_importance(table_dir, set(frames))
     for name in MODELS:
+        if name in {t["model"].iloc[0] for t in imp_tables}:
+            continue
         tag = tags[name]
         base = f"{FILE_PREFIX[name]}{model_suffix}"
         cands = ([table_dir / f"{base}_{tag}_group_importance.csv"] if tag else []) + \

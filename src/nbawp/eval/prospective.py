@@ -34,7 +34,7 @@ from nbawp.eval.metrics import (
     bootstrap_ci, close_late_mask, early_game_mask, not_garbage_mask, per_game_means,
 )
 from nbawp.features.sequences import (
-    GameSequenceDataset, add_derived_columns, make_fake_events, make_loaders, validate_events,
+    GameSequenceDataset, add_derived_columns, make_fake_events, make_loaders, validate_events, attach_elo, find_elo_path
 )
 from nbawp.models.lstm import WinProbLSTM, fit, load_frozen, predict, save_frozen, save_predictions
 from nbawp.eval.metrics import EPS
@@ -494,6 +494,13 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--elo",
+        type=str,
+        default=None,
+        help="elo.parquet to attach elo_diff_pre (default: elo.parquet next to --events)"
+    )
+
+    parser.add_argument(
         "--tag",
         type=str,
         default=None
@@ -655,6 +662,13 @@ def main() -> None:
         events = pd.read_parquet(args.events)
 
         print(f"Loaded test events from {args.events}")
+
+        # attach pregame Elo for the test games (elo.py must have been rerun after the download)
+        elo_path = find_elo_path(args.events, args.elo)
+
+        if elo_path is not None:
+            events = attach_elo(events, elo_path)
+            print(f"Attached elo from {elo_path}")
 
     # select eligible test events
     test_events = load_test_events(
