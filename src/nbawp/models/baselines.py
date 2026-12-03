@@ -261,9 +261,16 @@ def _subset_mask(
     raise ValueError(f"Unknown subset: {subset}")
 
 
+def _event_log_loss(y: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """Per-event binary cross-entropy (same clipping as metrics.log_loss)."""
+    p = np.clip(p, metrics.EPS, 1 - metrics.EPS)
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
 def evaluate(name: str, y, p, game_ids, event_info: pd.DataFrame, p_baseline, cfg: dict) -> pd.DataFrame:
     """One row per subset: all, contested, close_late, early, not_garbage.
-    Columns: model, subset, n_events, n_games, log_loss, brier, skill_vs_baseline.
+    Columns: model, subset, n_events, n_games, log_loss (+ _lo/_hi 95% CI), brier (+ CI),
+    skill_vs_baseline, ll_diff_vs_baseline (+ paired-bootstrap CI; CI < 0 = significantly better).
 - Use game-weighted metrics.log_loss / metrics.brier (weights=metrics.game_weights(...)).
 - contested = metrics.contested_mask(p_baseline, band=cfg["eval"]["contested_band"]),
       where p_baseline is score_time_lr's VAL predictions (never the model's own).
@@ -273,6 +280,8 @@ def evaluate(name: str, y, p, game_ids, event_info: pd.DataFrame, p_baseline, cf
     p_arr = np.asarray(p, dtype=float)
     p_base_arr = np.asarray(p_baseline, dtype=float)
     gids_ser = pd.Series(game_ids).astype(str).reset_index(drop=True)
+    reps = int(_cfg_get(_cfg_get(cfg, "eval", {}), "bootstrap_reps", 1000))
+    seed = int(_cfg_get(cfg, "seed", 340))
 
     rows: list[dict] = []
     for subset in SUBSET_NAMES:
@@ -302,14 +311,33 @@ def evaluate(name: str, y, p, game_ids, event_info: pd.DataFrame, p_baseline, cf
 
         skill = float(metrics.skill_vs_baseline(ll, ll_base)) if ll_base > 0 else np.nan
 
+        # 95% CIs by resampling whole GAMES (events in a game share a label, so they are
+        # not independent). Mean of per-game means == the game-weighted metric above.
+        g = sub_gids.to_numpy()
+        ll_game = metrics.per_game_means(_event_log_loss(sub_y, sub_p), g)
+        ll_base_game = metrics.per_game_means(_event_log_loss(sub_y, sub_p_base), g)
+        br_game = metrics.per_game_means((sub_p - sub_y) ** 2, g)
+        ll_lo, ll_hi = metrics.bootstrap_ci(ll_game, reps=reps, seed=seed)
+        br_lo, br_hi = metrics.bootstrap_ci(br_game, reps=reps, seed=seed)
+        # Paired: model minus baseline on the same resampled games. CI below 0 = model
+        # is significantly better than the baseline on this subset.
+        diff, diff_lo, diff_hi = metrics.paired_bootstrap_diff(ll_game, ll_base_game, reps=reps, seed=seed)
+
         rows.append({
             "model": name,
             "subset": subset,
             "n_events": n_events,
             "n_games": int(sub_gids.nunique()),
             "log_loss": ll,
+            "log_loss_lo": ll_lo,
+            "log_loss_hi": ll_hi,
             "brier": br,
+            "brier_lo": br_lo,
+            "brier_hi": br_hi,
             "skill_vs_baseline": skill,
+            "ll_diff_vs_baseline": diff,
+            "ll_diff_lo": diff_lo,
+            "ll_diff_hi": diff_hi,
         })
 
     return pd.DataFrame(rows)
