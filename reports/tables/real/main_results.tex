@@ -1,0 +1,19 @@
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{llrlll}
+\toprule
+Subset & Model & Games & Log loss (95\% CI) & Brier (95\% CI) & Skill \\
+\midrule
+All events & LSTM & 1,314 & 0.485 (0.468--0.503) & 0.165 (0.158--0.171) & -- \\
+\midrule
+Close-late & LSTM & 740 & 0.491 (0.471--0.512) & 0.160 (0.152--0.169) & -- \\
+\midrule
+Early game & LSTM & 1,314 & 0.614 (0.598--0.630) & 0.214 (0.207--0.221) & -- \\
+\midrule
+No garbage time & LSTM & 1,314 & 0.494 (0.476--0.511) & 0.167 (0.161--0.174) & -- \\
+\bottomrule
+\end{tabular}
+\caption{Results on the val split, game-weighted. Lower log loss / Brier is better.}
+\label{tab:main}
+\end{table}
