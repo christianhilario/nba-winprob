@@ -41,8 +41,12 @@ from nbawp.eval.metrics import (
 from nbawp.features.sequences import (
     make_loaders,
     make_fake_events,
-    add_derived_columns
+    add_derived_columns,
+    attach_elo,
+    find_elo_path,
+    make_loaders,
 )
+
 from nbawp.eval.splits import split_by_season
 from nbawp.eval.metrics import (
     close_late_mask,
@@ -489,6 +493,13 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--elo",
+        type=str,
+        default=None,
+        help="elo.parquet to attach elo_diff_pre (default: elo.parquet next to --events)"
+    )
+
+    parser.add_argument(
         "--tag",
         type=str,
         default=None,
@@ -572,6 +583,18 @@ def main() -> None:
             )
         
         print(f"Loaded events from {event_path}")
+
+        # attach pregame Elo (elo_diff_pre) from elo.parquet, unless the events already have it
+        elo_path = find_elo_path(event_path, args.elo)
+
+        if elo_path is not None:
+            events = attach_elo(events, elo_path)
+            print(f"Attached Elo from {elo_path}")
+        elif "elo_diff_pre" not in events.columns:
+            raise ValueError(
+                "events have no elo_diff_pre and no elo.parquet was found; "
+                "pass --elo data/processed/elo.parquet"
+            )
 
     # exclude prospective test seasons from training pipeline
     events = events.loc[
@@ -688,8 +711,16 @@ def main() -> None:
             )
         })
 
-    # create reports directory
-    reports_dir = Path("reports/tables")
+    # create reports directory: reports/tables/<kind>/ keeps experiments apart
+    #   fake  -> --fake runs, smoke -> tags containing "smoke", real -> everything else
+    if args.fake:
+        kind = "fake"
+    elif args.tag and "smoke" in args.tag:
+        kind = "smoke"
+    else:
+        kind = "real"
+
+    reports_dir = Path("reports/tables") / kind
     reports_dir.mkdir(parents=True, exist_ok=True)
 
     # distinguish synthetic results from real results

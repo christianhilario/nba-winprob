@@ -26,6 +26,7 @@ import torch
 
 from torch.utils.data import DataLoader, Dataset
 from nbawp.eval.splits import split_by_season
+from pathlib import Path
 
 PAD_ID = 0
 UNK_ID = 1
@@ -37,7 +38,7 @@ FEATURE_GROUPS = {
     "time": ["seconds_remaining", "period"],
     "possession": ["possession_home", "team_side_num"],
     "fouls_timeouts": ["home_fouls", "away_fouls", "home_timeouts", "away_timeouts"],
-    "elo": ["elo_diff_pre"]    
+    "elo": ["elo_diff_pre"]  
 }
 
 # this is the minimum set of columns needed to run the LSTM pipeline, in any order
@@ -45,8 +46,41 @@ REQUIRED_COLUMNS = [
     "game_id", "season", "game_date", "event_idx", "period", "seconds_remaining",
     "home_score", "away_score", "score_diff", "event_type", "team_side", "points",
     "possession_home", "home_fouls", "away_fouls", "home_timeouts", "away_timeouts",
-    "home_win", "elo_diff_pre",
+    "home_win", "elo_diff_pre"
 ]
+
+def attach_elo(events: pd.DataFrame, elo_path: str | Path) -> pd.DataFrame:
+    """Add elo_diff_pre (pregame Elo, home - away) to every event from elo.parquet (elo.py)
+    
+    One rating per game, joined on game_id. Fails loudly if any game has no rating,
+    so missing Elo can never silently become 0 after scaling
+    """
+
+    elo = pd.read_parquet(elo_path, columns=["game_id", "elo_diff_pre"])
+    elo["game_id"] = elo["game_id"].astype(str).str.zfill(10)
+
+    if elo["game_id"].duplicated().any():
+        raise ValueError(f"{elo_path} has more than one row for some game_id")
+    
+    out = events.drop(columns=["elo_diff_pre"], errors="ignore").copy()
+    out["game_id"] = out["game_id"].astype(str).str.zfill(10)
+    out = out.merge(elo, on="game_id", how="left", validate="many_to_one")
+
+    missing = out.loc[out["elo_diff_pre"].isna(), "game_id"].unique()
+    if len(missing):
+        raise ValueError(
+            f"No elo rating for {len(missing)} games (e.g. {list(missing[:5])}; "
+            "rerun features/elo.py on the same games"
+        )
+    
+    return out
+
+def find_elo_path(events_path: str | Path, elo_arg: str | None) -> Path | None:
+    """--elo if given, else elo.parquet next to the events file (if it exists)."""
+    if elo_arg:
+        return Path(elo_arg)
+    sibling = Path(events_path).parent / "elo.parquet"
+    return sibling if sibling.exists() else None
 
 def validate_events(events: pd.DataFrame, max_missing_frac: float = 0.0) -> None:
     """Check the event table matches the clean.py docstring before anything uses it

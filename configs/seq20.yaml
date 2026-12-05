@@ -1,0 +1,61 @@
+seed: 340
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  # nba_api season strings
+  seasons: ["2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25", "2025-26"]
+  test_season: "2026-27"
+  # Seasons read from shufinskiy/nba_data (nbastatsv3 = saved PlayByPlayV3).
+  # Every other season, and always test_season, comes from nba_api.
+  # Files in data/raw/shufinskiy/: nbastatsv3_<startyear>.tar.xz + nbastatsv3_po_<startyear>.tar.xz.
+  # These have NO play-in games (game_id type 5) — fetch those via the API or drop them.
+  file_source_seasons: ["2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24", "2024-25", "2025-26"]
+  # nba_api season_type values to download (see nba_api.stats.library.parameters).
+  # A season with no games of a type (e.g. PlayIn before 2020-21) just returns nothing.
+  season_types: ["Regular Season", "PlayIn", "Playoffs"]
+  request_sleep_sec: 0.7        # be nice to NBA.com rate limits
+  drop_bubble_games: false      # 2019-20 bubble (no home court) — decide + document
+  max_score_drop: 4             # exclude games whose source score ever falls by more than this (corrupted rows)
+
+splits:
+  train: ["2018-19", "2019-20", "2020-21", "2021-22", "2022-23", "2023-24"]
+  val: ["2024-25"]
+  holdout: ["2025-26"]
+  test: ["2026-27"]             # touched ONCE, after freeze
+  freeze_date: "2026-12-03"     # only test on games after this
+
+elo:
+  k: 20
+  home_adv: 100
+  season_carryover: 0.75        # regress to mean between seasons
+
+features:
+  snapshot: [score_diff, seconds_remaining, period, possession_home, home_fouls, away_fouls,
+             home_timeouts, away_timeouts, elo_diff_pre]
+  trend_window_events: 10
+
+models:
+  logreg:
+    C: 1.0
+  gbm:
+    n_estimators: 400
+    max_depth: 4
+    learning_rate: 0.05
+  lstm:
+    seq_len: 20                 # try 20 / 35 / 50
+    hidden_size: 64
+    num_layers: 1
+    dropout: 0.2
+    lr: 0.001
+    batch_size: 256
+    max_epochs: 30
+    patience: 4
+    interpret_max_games: 300    # val games used for feature-group permutation (--interpret)
+
+eval:
+  checkpoints: ["end_q1", "end_q2", "end_q3", "q4_5min"]
+  contested_band: [0.25, 0.75]
+  close_late_margin: 5
+  bootstrap_reps: 1000
+  calib_bins: 10

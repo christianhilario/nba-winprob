@@ -29,8 +29,19 @@ venv/
 # claude code personal settings
 .claude/settings.local.json
 
-# result tables
-!reports/tables/*.csv
-reports/tables/*fake*
+# results: reports/{figures,tables}/{real,smoke,fake}/
+# real/ is committed (what the paper uses); smoke/ and fake/ stay local
+!reports/tables/**/*.csv
+reports/figures/fake/
+reports/figures/smoke/
+reports/tables/fake/
+reports/tables/smoke/
 !reports/predictions/*.parquet
 reports/predictions/*fake*
+
+# smoke-test outputs
+reports/predictions/*smoke*
+configs/quick.yaml
+# run logs
+logs/
+nohup.out
