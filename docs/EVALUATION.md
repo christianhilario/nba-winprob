@@ -19,7 +19,7 @@ Split by game and season, never by event. Elo computed strictly from games befor
 ## Prof feedback #1 — nontrivial predictions
 Score diff makes late-game prediction trivial. So every metric is reported on:
 1. **All events** (for completeness)
-2. **Contested states:** events where the score+time-only LR baseline (score_diff, seconds_remaining, score_diff/sqrt(seconds_remaining+1)) predicts between 0.25 and 0.75
+2. **Contested states:** events where the score+time-only LR baseline predicts between 0.25 and 0.75
 3. **Close-late:** Q4 / OT with |score diff| ≤ 5
 4. **Early game:** Q1–Q2 only
 5. **Exclude garbage time:** drop events with < 2:00 left and |diff| ≥ 10

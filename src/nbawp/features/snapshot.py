@@ -16,10 +16,7 @@ import numpy as np
 import pandas as pd
 
 # The score+time baseline (the reference model every "skill vs baseline" number uses).
-# Includes score_diff / sqrt(seconds_remaining + 1): the standard Brownian-motion
-# win-probability model (Stern 1994), so a lead counts for more as time runs out.
-# Still uses ONLY score and time; without it a plain LR baseline is too easy to beat.
-BASELINE_FEATURES = ["score_diff", "seconds_remaining", "score_diff_per_sqrt_time"]
+BASELINE_FEATURES = ["score_diff", "seconds_remaining"]
 
 # Engineered columns this module adds (names are yours to change; keep FEATURE_GROUPS in sync).
 INTERACTION_FEATURES = ["score_diff_per_sqrt_time"]
