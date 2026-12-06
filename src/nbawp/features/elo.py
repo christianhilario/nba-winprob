@@ -1,5 +1,8 @@
 """Pregame Elo-style team ratings.  (Chris)
 
+AI attribution: function outline from an AI-generated skeleton (Claude); two bug fixes
+by Claude (helper column names that itertuples() drops, and removing a game_id zfill).
+
 Output: data/processed/elo.parquet with columns
     game_id, home_elo_pre, away_elo_pre, elo_diff_pre
 

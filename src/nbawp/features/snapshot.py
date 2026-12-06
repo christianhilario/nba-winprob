@@ -1,5 +1,8 @@
 """Per-event snapshot features for LR + GBM.  (Chris)
 
+AI attribution: function outline from an AI-generated skeleton (Claude); the
+fillna(0) fix in add_trend_features was made by Claude.
+
 Input: events.parquet + elo.parquet. Output: feature matrix X + label y + game_id + season.
 
 Ideas:

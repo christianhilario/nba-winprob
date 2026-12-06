@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """Spec for Chris's nbawp.data.clean. Tests skip until each function exists.
 
 Expected API (rename freely; just update the getattr names below):

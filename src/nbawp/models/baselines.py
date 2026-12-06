@@ -1,5 +1,9 @@
 """Logistic regression + gradient boosting baselines.  (Chris)
 
+AI attribution: function outline and docstrings from an AI-generated skeleton (Claude);
+Claude fixed the subset masks and interpret() calls and wrote the bootstrap-CI code in
+evaluate() (_event_log_loss and the CI columns).
+
 Models to train (all on TRAIN seasons only, scored on VAL):
 1. score_time_lr  — LR on BASELINE_FEATURES [score_diff, seconds_remaining].
    The reference every other model is compared against (prof feedback: beat THIS, not chance).
