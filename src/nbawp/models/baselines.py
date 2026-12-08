@@ -21,14 +21,13 @@ Outputs
 - reports/tables/baselines_val_metrics.csv      — one row per model x subset
 - reports/tables/lr_coefficients.csv, gbm_gain_importance.csv, snapshot_group_importance.csv
 
-Interpretability helpers already exist in eval/interpretability.py (David) — call them,
-don't rewrite them. They assume:
+Interpretability uses the helpers in eval/interpretability.py, which assume:
 - LR is an sklearn Pipeline with steps named exactly "scaler" and "logreg"
 - GBM exposes gain importance (sklearn GradientBoosting, LightGBM or XGBoost;
-  HistGradientBoosting has NONE — see the TODO in make_gbm)
+  HistGradientBoosting has none, which is why make_gbm uses LightGBM)
 
-Leakage rules (CLAUDE.md #1): split by season/game via eval.splits, fit scalers on train
-only (the Pipeline does this for you if you only ever call .fit on train), never touch
+Leakage rules (docs/EVALUATION.md): split by season/game via eval.splits, fit scalers on train
+only (the Pipeline is only ever fit on train), never touch
 holdout (2025-26) or test (2026-27) here.
 
 Run: python -m nbawp.models.baselines --config configs/default.yaml
@@ -148,14 +147,10 @@ def make_lr(cfg: dict) -> Pipeline:
 
 
 def make_gbm(cfg: dict) -> LGBMClassifier:
-    """Gradient boosting classifier with params from cfg["models"]["gbm"] and random_state=seed.
-    DECIDE (and write the choice in the paper):
-- sklearn GradientBoostingClassifier: has gain-style importance, but 400 trees on ~4M
-      rows will take hours. You'd need to subsample train GAMES (not events!) to make it fit.
-- LightGBM (add lightgbm to requirements.txt): fast on 4M rows and gives real gain
-      importance, which interpretability.gbm_gain_importance already handles.
-- HistGradientBoostingClassifier: fast, but no gain importance -> permutation only,
-      which doesn't meet "gain + permutation" in docs/EVALUATION.md."""
+    """LightGBM classifier with params from cfg["models"]["gbm"] and random_state=seed.
+
+    We chose LightGBM over sklearn's GradientBoostingClassifier (hours on ~4M rows) and
+    HistGradientBoostingClassifier (no gain importance, so permutation only)."""
     models_cfg = _cfg_get(cfg, "models", {})
     gbm_cfg = dict(_cfg_get(models_cfg, "gbm", {}) or {})
     seed = int(_cfg_get(cfg, "seed", 42))
@@ -218,11 +213,9 @@ def build_xy(df: pd.DataFrame, cfg: dict, flags: dict):
 
 
 def fit_model(model, X: pd.DataFrame, y, game_ids):
-    """Fit on TRAIN only. Decide: should each game count equally, i.e. pass
-    sample_weight=metrics.game_weights(game_ids)? (Long games have more events. The eval
-    metrics are game-weighted, so training the same way is consistent; either way, say
-    which in the paper.) Not every Pipeline step accepts sample_weight the same way:
-    look up the "<step>__sample_weight" fit-param syntax."""
+    """Fit on TRAIN only, with game weights (metrics.game_weights) so every game counts
+    equally, matching the game-weighted eval metrics. Pipelines get the weight through the
+    "<step>__sample_weight" fit param."""
     weights = np.asarray(metrics.game_weights(game_ids), dtype=float)
 
     if isinstance(model, Pipeline):
@@ -279,7 +272,7 @@ def evaluate(name: str, y, p, game_ids, event_info: pd.DataFrame, p_baseline, cf
 - contested = metrics.contested_mask(p_baseline, band=cfg["eval"]["contested_band"]),
       where p_baseline is score_time_lr's VAL predictions (never the model's own).
 - skill_vs_baseline needs the baseline's log loss on the SAME subset rows.
-    Rule #2 in CLAUDE.md: every headline number also gets reported on the contested subsets."""
+    Per docs/EVALUATION.md, every headline number also gets reported on the contested subsets."""
     y_arr = np.asarray(y, dtype=float)
     p_arr = np.asarray(p, dtype=float)
     p_base_arr = np.asarray(p_baseline, dtype=float)
