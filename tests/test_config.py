@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 import pytest
 
 from nbawp.config import load_config, season_from_start_year, season_source, season_start_year

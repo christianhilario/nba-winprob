@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """Leakage tests. Each skips until the function it checks exists."""
 import importlib
 

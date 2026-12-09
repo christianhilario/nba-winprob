@@ -1,3 +1,4 @@
+# AI attribution: module outline (function signatures and docstrings) from the AI-generated repo template (Claude); implementation by us.
 """Config + seeding plumbing (shared helper)."""
 import argparse
 import os

@@ -1,3 +1,4 @@
+# AI attribution: module outline (function signatures and docstrings) from the AI-generated repo template (Claude); implementation by us.
 """Metrics + subsets.  (Both)  See docs/EVALUATION.md.
 
 API (tests in tests/test_metrics.py expect the first four names):

@@ -1,3 +1,4 @@
+# AI attribution: function outline from an AI-generated coding template (Claude); implementation by David.
 """Score the frozen snapshot models (score_time_lr, lr, gbm) on holdout or
 post-freeze test games. Snapshot-model counterpart of prospective.py.
 

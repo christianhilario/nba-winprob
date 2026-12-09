@@ -1,3 +1,4 @@
+# AI attribution: function outline from an AI-generated coding template (Claude); implementation by David.
 """LSTM win-probability model.  (David)
 
 Input: fixed-length windows from features/sequences.py (last seq_len events up to event t,

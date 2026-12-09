@@ -1,3 +1,4 @@
+# AI attribution: module outline (function signatures and docstrings) from the AI-generated repo template (Claude); implementation by us.
 """Event table -> fixed-length sequences for the LSTM/transformer.  (David)
 
 For each event t in a game, the input is the last `models.lstm.seq_len` events up to and

@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """Metric sanity tests. Each skips until the function exists in nbawp.eval.metrics."""
 import importlib
 

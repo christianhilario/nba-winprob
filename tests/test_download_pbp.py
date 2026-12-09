@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """download_pbp caching: complete files only, empty responses not cached. No network."""
 import json
 

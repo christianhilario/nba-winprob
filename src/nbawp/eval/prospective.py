@@ -1,3 +1,4 @@
+# AI attribution: function outline from an AI-generated coding template (Claude); implementation by David.
 """Prospective test: score the FROZEN LSTM on 2026-27 games played after the freeze date.  (Both)
 
 This is the honest final test. It runs ONCE, after:

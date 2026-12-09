@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """Spec for Chris's game-list function in nbawp.data.download.
 
 Expected: build_game_list(raw) takes the LeagueGameFinder dataframe (2 rows per game,

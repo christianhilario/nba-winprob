@@ -1,3 +1,4 @@
+# AI attribution: module outline (function signatures and docstrings) from the AI-generated repo template (Claude); implementation by us.
 """How models use features (prof feedback).  (Both)  See docs/EVALUATION.md.
 
 Main method (comparable across all three models):

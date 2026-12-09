@@ -1,3 +1,4 @@
+# AI attribution: module outline (function signatures and docstrings) from the AI-generated repo template (Claude); implementation by us.
 """Season- and game-based splits.  (Both)  See docs/EVALUATION.md.
 
 API (tests in tests/test_leakage.py expect split_by_season):
