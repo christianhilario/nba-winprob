@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """Spec for Chris's nbawp.features.snapshot (no data files needed)."""
 import numpy as np
 import pandas as pd

@@ -61,10 +61,26 @@ python -m nbawp.models.lstm --events data/processed/events.parquet --tag seq35 -
 OMP_NUM_THREADS=1 python -m nbawp.eval.score_baselines --split holdout   # or --split test
 python -m nbawp.eval.prospective --events data/processed/events.parquet  # frozen LSTM on post-freeze games
 python -m nbawp.eval.plots --events data/processed/events.parquet --split val --lstm-tag seq35   # or holdout / test
+python scripts/plot_ablation.py   # Elo ablation figure (reports/figures/real/ablation_skill.png)
 ```
+
+The processed data (`events.parquet`, `elo.parquet`, and the 2026-27 test files) is shared in our Google Drive folder instead of the repo; see `data/README.md`. For the test, Elo uses every 2026-27 game played so far, but only games after `freeze_date` (2026-12-03) are scored.
 
 `OMP_NUM_THREADS=1` avoids a macOS crash when LightGBM and PyTorch share a process.
 
+## Results (summary)
+
+Game-weighted log loss, lower is better. Full tables with 95% bootstrap CIs over games are in `reports/tables/real/`.
+
+| Model | Validation 2024-25 | Holdout 2025-26 | Test 2026-27 (11 games) |
+|---|---|---|---|
+| Score+time LR (baseline) | 0.504 | 0.491 | 0.530 |
+| Logistic regression | **0.454** | **0.440** | 0.528 |
+| Gradient boosting (LightGBM) | 0.459 | 0.441 | **0.507** |
+| LSTM (L = 35) | 0.457 | 0.443 | 0.530 |
+
+The LSTM is never significantly better than LR or GBM on any subset (paired bootstrap). Most of the gain over the baseline comes from pregame Elo (`reports/tables/robustness_stern_baseline_val.csv`, `reports/figures/real/ablation_skill.png`).
+
 ## AI use
 
-Per our proposal, Claude/other AI is used as a **tutor and debugger**. Pipeline, features, models, and eval code are written by us.
+We used Claude (Anthropic) as a tutor, reviewer, and coding assistant. Files with AI-written or AI-outlined code say so in a comment at the top, and the paper's AI Usage section lists what was AI-assisted. The research question, evaluation design, modeling decisions, and interpretation of results are our own.

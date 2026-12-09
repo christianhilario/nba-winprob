@@ -1,5 +1,10 @@
 """Raw PBP -> cleaned game-level event table.  (Chris)
 
+AI attribution: possession inference (_infer_possession_home), the running-max score
+cleaning (_clean_score_series), per-period foul counts, find_corrupt_games and the
+file-vs-API season handling in main() were written or fixed with AI assistance (Claude),
+then reviewed and tested by us.
+
 THIS DOCSTRING IS THE SOURCE OF TRUTH FOR THE EVENT TABLE SCHEMA. Update it when columns change.
 
 Output: data/processed/events.parquet, one row per event, sorted by (game_id, event_idx).

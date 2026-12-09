@@ -1,3 +1,4 @@
+# AI attribution: these spec tests were written with AI assistance (Claude).
 """Spec for Chris's nbawp.features.elo. Skips until compute_elo exists.
 
 Expected API (matches tests/test_leakage.py::test_elo_uses_only_past_games):

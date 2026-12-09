@@ -1,5 +1,9 @@
 """Download raw play-by-play + game results from NBA.com via nba_api.  (Chris)
 
+AI attribution: the retry/backoff logic in _fetch_pbp, the atomic .tmp write in
+download_pbp, the per-season game-list loop in main() and the CLI flags were written with
+AI assistance (Claude), then reviewed and tested by us.
+
 Writes one cached file per game to data/raw/<season>/<game_id>.json so reruns skip
 what's already downloaded. Sleep `data.request_sleep_sec` between calls.
 
